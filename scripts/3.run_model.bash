@@ -23,7 +23,7 @@ then
    echo ""
    echo "${0} EXP RESOLUTION NUMBER_OF_LEVELS LABELI RUN_ID FCST INIT_MODE RESTART_TIME DIAG_INTERVAL HIST_INTERVAL RESTART_INTERVAL"
    echo ""
-   echo "EXP         :: Initial or lateral boundary condition dataset (GFS or ERA)"
+   echo "EXP         :: Initial or lateral boundary condition dataset (GFS, ERA or IFS)"
    echo "RESOLUTION  :: Number of horizontal grid cells (global) or regional mesh identifier (e.g., 1024002 for the ~24 km mesh)"
    echo "NUMBER_OF_LEVELS :: Number of vertical levels (e.g., 55)"
    echo "LABELI      :: Forecast initialization date and time (YYYYMMDDHH), e.g., 2026080100"
@@ -426,7 +426,7 @@ if [[ "${MODERUN}" == "R" ]]; then
 
 fi
 
-if [[ ${EXP} == "GFS" ||  ${EXP} == "ERA" ]]
+if [[ ${EXP} == "GFS" || ${EXP} == "ERA" || ${EXP} == "IFS" ]]
 then
    sed -e "s,#LABELI#,${start_date},g;
    s,#FCSTS#,${DD_HHMMSS_forecast},g;

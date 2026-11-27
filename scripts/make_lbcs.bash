@@ -100,6 +100,14 @@ done
 sed -e "s,#LABELI#,${start_date},g;s,#LABELF#,${final_date},g;s,#GEODAT#,${GEODATA},g;s,#LBCINT#,${LBCINT},g;s,#RES#,${RES},g;s,#EXP#,${EXP},g;s,#N_MODEL_LEV#,${N_MODEL_LEV},g" \
 	 ${SCRIPTS}/namelists/namelist.init_atmosphere.LBCS > ${DIRRUN}/namelist.init_atmosphere
 
+if [[ "${EXP}" == "IFS" ]]; then
+    # 137 IFS model levels plus the surface/near-surface record.
+    sed -i -E \
+        -e 's/^[[:space:]]*config_nfglevels[[:space:]]*=.*/    config_nfglevels = 138/' \
+        -e 's/^[[:space:]]*config_fg_interval[[:space:]]*=.*/    config_fg_interval = 21600/' \
+        "${DIRRUN}/namelist.init_atmosphere" || exit 1
+fi
+
 sed -e "s,#RES#,${RES},g;s,#LBCINT#,${LBCINT},g" \
     ${SCRIPTS}/namelists/streams.init_atmosphere.LBCS > ${DIRRUN}/streams.init_atmosphere
 

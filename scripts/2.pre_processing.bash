@@ -25,7 +25,7 @@ then
    echo ""
    echo "${0} EXP RESOLUTION NUMBER_OF_LEVELS LABELI RUN_ID FCST"
    echo ""
-   echo "EXP         :: Initial or lateral boundary condition dataset (GFS or ERA)"
+   echo "EXP         :: Initial or lateral boundary condition dataset (GFS, ERA, or IFS)"
    echo "RESOLUTION  :: Number of horizontal grid cells (global) or regional mesh identifier (e.g., 1024002 for the ~24 km mesh)"
    echo "NUMBER_OF_LEVELS :: Number of vertical levels (e.g., 55)"
    echo "LABELI      :: Forecast initialization date and time (YYYYMMDDHH), e.g., 2026080100"
@@ -88,6 +88,22 @@ case "${INIT_MODE}" in
 esac
 
 LBC_FCST="${FCST}"
+
+if [[ "${EXP}" == "IFS" ]]; then
+    if [[ ! "${FCST}" =~ ^[0-9]+$ ]]; then
+        echo "ERROR: FCST must be a nonnegative integer." >&2
+        exit 1
+    fi
+
+    if [[ ! "${PRE_START_TIME:8:2}" =~ ^(00|06|12|18)$ ]]; then
+        echo "ERROR: IFS initialization/restart must be at 00, 06, 12 or 18 UTC." >&2
+        exit 1
+    fi
+
+    # Include the next analysis time when FCST is not divisible by six.
+    LBC_FCST=$(( ((10#$FCST + 5) / 6) * 6 ))
+fi
+
 GFS_DEGRIB_FCST="${FCST}"
 GENERATE_LBCS=true
 
@@ -171,6 +187,17 @@ then
 	rsync -rv --chmod=ugo=rw ${DIRDADOS}/MONAN_datain/datain/fixed ${DATAIN}
 	rsync -rv --chmod=ugo=rwx ${DIRDADOS}/MONAN_datain/execs ${DIRHOMED}
 	ln -sf ${DIRDADOS}/MONAN_datain/datain/WPS_GEOG ${DATAIN}
+fi
+
+# Install the repository-maintained IFS Vtable.
+if [[ "${EXP}" == "IFS" ]]; then
+    if [[ ! -s "${SCRIPTS}/vtables/Vtable.IFS" ]]; then
+        echo "ERROR: Missing ${SCRIPTS}/vtables/Vtable.IFS" >&2
+        exit 1
+    fi
+
+    cp "${SCRIPTS}/vtables/Vtable.IFS" \
+       "${DATAIN}/fixed/Vtable.IFS" || exit 1
 fi
 #----------------------------------------------------------------------------------
 
@@ -256,7 +283,7 @@ cd ${SCRIPTS}
 # Creating the x1.${RES}.static.nc file once, if does not exist yet:---------------
 if [[ "${INIT_MODE}" == "COLD" ]]; then
 
-   if [[ ${EXP} == "GFS" || ${EXP} == "ERA" ]]; then
+   if [[ ${EXP} == "GFS" || ${EXP} == "ERA" || ${EXP} == "IFS" ]]; then
       if [ ! -s ${DATAIN}/fixed/x1.${RES}.static.nc ]
       then
          echo -e "${GREEN}==>${NC} Creating static.bash for submiting init_atmosphere to create x1.${RES}.static.nc...\n"
@@ -271,7 +298,7 @@ if [[ "${INIT_MODE}" == "COLD" ]]; then
       fi
    else
       echo -e  "\n${RED}==>${NC} ***** ATTENTION *****\n"
-      echo -e  "${RED}==>${NC} Static phase fails! Please select EXP=GFS or EXP=ERA.\n"
+      echo -e  "${RED}==>${NC} Static phase fails! Please select EXP=GFS, EXP=ERA, or EXP=IFS.\n"
       echo -e  "${RED}==>${NC} Exiting script. \n"
       exit -1
    fi
@@ -288,7 +315,17 @@ fi
 # Degrib phase:---------------------------------------------------------------------
 if [[ "${GENERATE_LBCS}" == "true" ]]; then
 
-   if [[ ${EXP} == "GFS" ]]
+   if [[ "${EXP}" == "IFS" ]]; then
+      echo "Submitting Degrib for prepared IFS GRIB data..."
+
+      if ! time bash "${SCRIPTS}/make_degrib_IFS.bash" \
+          "${EXP}" "${RES}" "${PRE_START_TIME}" "${RUN_ID}" "${LBC_FCST}"
+      then
+          echo "ERROR: IFS degrib failed." >&2
+          exit 1
+      fi
+
+   elif [[ ${EXP} == "GFS" ]]
    then
       echo -e  "${GREEN}==>${NC} Submitting Degrib for GFS data...\n"
       if ! time ./make_degrib_GFS.bash \
@@ -308,7 +345,7 @@ if [[ "${GENERATE_LBCS}" == "true" ]]; then
       fi
    else
       echo -e  "\n${RED}==>${NC} ***** ATTENTION *****\n"
-      echo -e  "${RED}==>${NC} Degrib phase fails! Please select EXP=GFS or EXP=ERA.\n"
+      echo -e  "${RED}==>${NC} Degrib phase fails! Please select EXP=GFS, EXP=ERA, or EXP=IFS.\n"
       echo -e  "${RED}==>${NC} Exiting script. \n"
       exit -1
    fi
@@ -318,7 +355,7 @@ fi # GENERATE_LBCS
 # Init Atmosphere phase:------------------------------------------------------------
 if [[ "${INIT_MODE}" == "COLD" ]]; then
 
-   if [[ ${EXP} == "GFS" || ${EXP} == "ERA" ]]; then
+   if [[ ${EXP} == "GFS" || ${EXP} == "ERA" || ${EXP} == "IFS" ]]; then
       echo -e  "${GREEN}==>${NC} Submitting Init Atmosphere for real case...\n"
       if ! time ./make_initatmos.bash \
          "${EXP}" "${RES}" "${N_MODEL_LEV}" "${YYYYMMDDHHi}" "${RUN_ID}" "${FCST}"
@@ -328,7 +365,7 @@ if [[ "${INIT_MODE}" == "COLD" ]]; then
       fi
    else
       echo -e  "\n${RED}==>${NC} ***** ATTENTION *****\n"
-      echo -e  "${RED}==>${NC} Init Atmosphere phase fails! Please select EXP=GFS or EXP=ERA.\n"
+      echo -e  "${RED}==>${NC} Init Atmosphere phase fails! Please select EXP=GFS, EXP=ERA, or EXP=IFS.\n"
       echo -e  "${RED}==>${NC} Exiting script. \n"
       exit -1
    fi

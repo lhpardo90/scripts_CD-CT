@@ -3,6 +3,7 @@ datain/WPS_GEOG
 datain/ERA5
 datain/ERA5_data
 datain/IFS_CAFE-Brazil
+datain/IFS
 dataout
 execs
 .venv

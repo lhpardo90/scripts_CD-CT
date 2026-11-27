@@ -139,3 +139,12 @@ if [[ "${SYSTEM_KEY:-}" == "PBS_ian" &&
     source "$MONAN_RESOURCE_HELPER" || exit 1
     configure_workflow_resources quiet || exit 1
 fi
+
+# Restore choices inherited from 0.run_all.bash.
+if [[ -n "${MONAN_WORKFLOW_MODERUN:-}" ]]; then
+    export MODERUN="${MONAN_WORKFLOW_MODERUN}"
+fi
+
+if [[ -n "${MONAN_IFS_INTERVAL:-}" ]]; then
+    export LBCINT="${MONAN_IFS_INTERVAL}"
+fi

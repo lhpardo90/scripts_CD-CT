@@ -37,6 +37,21 @@ if [ ! -f "${LOCAL_RUN_CONFIG}" ]; then
 fi
 
 . "${LOCAL_RUN_CONFIG}"
+
+# Preserve the selected mode when child scripts reload setenv.
+export MONAN_WORKFLOW_MODERUN="${MODERUN}"
+
+unset MONAN_IFS_INTERVAL
+
+if [[ "${EXP}" == "IFS" ]]; then
+    if [[ "${MODERUN}" != "R" ]]; then
+        echo "ERROR: The IFS workflow currently requires MODERUN=R." >&2
+        exit 1
+    fi
+
+    export MONAN_IFS_INTERVAL=21600
+    export LBCINT=21600
+fi
 #----------------------------------------------------------------------
 
 STEP=${1:-ALL}
