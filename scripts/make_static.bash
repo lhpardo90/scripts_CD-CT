@@ -49,6 +49,11 @@ RUN_ID=${4};      #RUN_ID=2024012000_CTRL
 FCST=${5};        #FCST=24
 #-------------------------------------------------------
 
+# Load grid settings and select static-data supersampling.
+source "${SCRIPTS}/stools/configure_grid.bash" || exit 1
+
+printf 'Static configuration: grid=%s, CONFIG_LEN_DISP=%s m, config_30s_supersample_factor=%s\n' \
+    "$RES" "$CONFIG_LEN_DISP" "$CONFIG_30S_SUPERSAMPLE_FACTOR"
 
 # Local variables--------------------------------------
 GEODATA=${DATAIN}/WPS_GEOG
@@ -95,9 +100,12 @@ cp -f ${EXECS}/init_atmosphere_model ${DIRRUN}
 cp -f ${DATAIN}/fixed/x1.${RES}.graph.info.part.${cores} ${DIRRUN}
 cp -f ${DATAIN}/fixed/x1.${RES}.grid.nc ${DIRRUN}
 
-sed -e "s,#GEODAT#,${GEODATA},g;s,#RES#,${RES},g" \
-   ${SCRIPTS}/namelists/namelist.init_atmosphere.STATIC \
-   > ${DIRRUN}/namelist.init_atmosphere
+sed \
+    -e "s,#GEODAT#,${GEODATA},g" \
+    -e "s,#RES#,${RES},g" \
+    -e "s,#CONFIG_30S_SUPERSAMPLE_FACTOR#,${CONFIG_30S_SUPERSAMPLE_FACTOR},g" \
+    "${SCRIPTS}/namelists/namelist.init_atmosphere.STATIC" \
+    > "${DIRRUN}/namelist.init_atmosphere" || exit 1
 
 sed -e "s,#RES#,${RES},g" \
    ${SCRIPTS}/namelists/streams.init_atmosphere.STATIC \
