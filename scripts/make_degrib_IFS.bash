@@ -161,37 +161,82 @@ fi
 
 ldd ungrib.exe
 
-rm -f GRIBFILE.* namelist.wps
+# Decode each GRIB edition in its own directory.
+for group in ml sl; do
+    pass_dir="${DIRRUN}/ungrib_\${group}"
+    prefix="IFS_\${group}"
 
-sed -e "s,#LABELI#,${start_date},g;s,#LABELF#,${final_date},g;s,#LBCINT#,${LBCINT},g;s,#PREFIX#,${EXP},g" \
-	${DIRRUN}/namelist.wps.TEMPLATE > ${DIRRUN}/namelist.wps
+    mkdir "\$pass_dir" || exit 21
 
-./link_grib.csh ${DATAIN}/${RUN_ID}/ifs.*.grib
+    cp "${DIRRUN}/ungrib.exe" "\$pass_dir/" || exit 21
+    cp "${DIRRUN}/link_grib.csh" "\$pass_dir/" || exit 21
+    cp "${DIRRUN}/Vtable" "\$pass_dir/" || exit 21
 
-chmod 755 *
-echo ""
-date
-echo "submetendo jobs ungrib"
+    sed \
+        -e "s,#LABELI#,${start_date},g" \
+        -e "s,#LABELF#,${final_date},g" \
+        -e "s,#LBCINT#,${LBCINT},g" \
+        -e "s,#PREFIX#,\$prefix,g" \
+        "${DIRRUN}/namelist.wps.TEMPLATE" \
+        > "\$pass_dir/namelist.wps" || exit 21
 
-time mpirun -np 1 ./ungrib.exe || exit 21
+    cd "\$pass_dir" || exit 21
+    chmod u+x ungrib.exe link_grib.csh
 
-date
+    ./link_grib.csh "${DATAIN}/${RUN_ID}"/ifs.\${group}.*.grib \
+        || exit 21
 
-grep "Successful completion of program ungrib.exe" ${DIRRUN}/ungrib.log >& /dev/null
+    echo "Running ungrib for IFS \$group fields"
+    status=0
+    time mpirun -np 1 ./ungrib.exe || status=\$?
 
-if [ \$? -ne 0 ]; then
-   echo "  BUMMER: Ungrib generation failed for some yet unknown reason."
-   echo " "
-   tail -10 ${DIRRUN}/ungrib.log
-   echo " "
-   exit 21
-fi
+    # Save separate logs for both passes, including failed passes.
+    cp namelist.wps \
+        "${DEGRIB_LOG_DIR}/namelist.\${group}.${start_date}.wps" \
+        || exit 21
 
-#
-# clean up and remove links
-#
-   mv ungrib.log ${DEGRIB_LOG_DIR}/ungrib.${start_date}.log
-   mv namelist.wps ${DEGRIB_LOG_DIR}/namelist.${start_date}.wps
+    if [[ -f ungrib.log ]]; then
+        cp ungrib.log \
+            "${DEGRIB_LOG_DIR}/ungrib.\${group}.${start_date}.log" \
+            || exit 21
+    fi
+
+    if (( status != 0 )) ||
+       ! grep -q "Successful completion of program ungrib.exe" ungrib.log
+    then
+        echo "ERROR: IFS \$group ungrib failed."
+        if [[ -f ungrib.log ]]; then
+            tail -n 30 ungrib.log
+        fi
+        exit 21
+    fi
+done
+
+cd "${DIRRUN}" || exit 21
+
+# Combine model-level and surface WPS records at every required time.
+start_epoch=\$(date -u -d "${yyyymmddi} ${hhi}:00:00" +%s) || exit 21
+
+for ((hour=0; hour<=${FCST}; hour+=6)); do
+    stamp=\$(date -u -d "@\$((start_epoch + hour*3600))" \
+        +%Y-%m-%d_%H) || exit 21
+
+    ml="${DIRRUN}/ungrib_ml/IFS_ml:\$stamp"
+    sl="${DIRRUN}/ungrib_sl/IFS_sl:\$stamp"
+    combined="${DIRRUN}/IFS:\$stamp"
+
+    if [[ ! -s "\$ml" || ! -s "\$sl" ]]; then
+        echo "ERROR: Missing intermediate file for \$stamp"
+        echo "  Model levels: \$ml"
+        echo "  Surface:      \$sl"
+        exit 21
+    fi
+
+    cat "\$ml" "\$sl" > "\${combined}.tmp" || exit 21
+    mv "\${combined}.tmp" "\$combined" || exit 21
+
+    echo "Created \$combined"
+done
 
    for file in ${DIRRUN}/${EXP}:*; do
 
