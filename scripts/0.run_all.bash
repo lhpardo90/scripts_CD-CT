@@ -105,14 +105,53 @@ fi
 
 if [[ "${STEP}" != "COMPILE" ]]; then
 
-    case "${VARTABLE}" in
-        .OPER|.MICROPHYSICS)
-            ;;
-        *)
-            echo "ERROR: Unsupported VARTABLE: ${VARTABLE}"
-            exit 1
+    # VARTABLE selects a template filename suffix.
+    if [[ ! "${VARTABLE:-}" =~ ^\.[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+        echo "ERROR: VARTABLE must be a filename suffix such as .OPER" >&2
+        exit 1
+    fi
+
+    required_templates=()
+
+    case "${STEP}" in
+        RUN|ALL)
+            required_templates+=(
+                "namelist.atmosphere${VARTABLE}"
+                "streams.atmosphere${VARTABLE}"
+                "stream_list.atmosphere.output${VARTABLE}"
+                "stream_list.atmosphere.diagnostics${VARTABLE}"
+                "stream_list.atmosphere.diag_ugwp${VARTABLE}"
+                "stream_list.atmosphere.surface"
+                "GF_ConvPar_nml${VARTABLE}"
+            )
             ;;
     esac
+
+    case "${STEP}" in
+        POST|ALL)
+            required_templates+=(
+                "include_fields.diag${VARTABLE}"
+                "convert_mpas.nml"
+                "target_domain.TEMPLATE"
+            )
+            ;;
+    esac
+
+    missing_templates=0
+
+    for template in "${required_templates[@]}"; do
+        template_path="${SCRIPTS}/namelists/${template}"
+
+        if [[ ! -f "${template_path}" || ! -r "${template_path}" ]]; then
+            printf 'ERROR: Missing or unreadable template: %s\n' \
+                "${template_path}" >&2
+            missing_templates=1
+        fi
+    done
+
+    if (( missing_templates )); then
+        exit 1
+    fi
 
     export VARTABLE
 
