@@ -123,6 +123,7 @@ if [[ "${STEP}" != "COMPILE" ]]; then
                 "stream_list.atmosphere.diag_ugwp${VARTABLE}"
                 "stream_list.atmosphere.surface"
                 "GF_ConvPar_nml${VARTABLE}"
+                "meteogram_locations.txt"
             )
             ;;
     esac

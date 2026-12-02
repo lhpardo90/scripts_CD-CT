@@ -91,6 +91,11 @@ fi
 # MPAS start time
 start_date=${MODEL_START_TIME:0:4}-${MODEL_START_TIME:4:2}-${MODEL_START_TIME:6:2}_${MODEL_START_TIME:8:2}:00:00
 
+yyyymmddi=${MODEL_START_TIME:0:8}
+hhi=${MODEL_START_TIME:8:2}
+yyyymmddhhf=$(date +"%Y%m%d%H" -d "${yyyymmddi} ${hhi}:00 ${FCST} hours" )
+final_date=${yyyymmddhhf:0:4}-${yyyymmddhhf:4:2}-${yyyymmddhhf:6:2}_${yyyymmddhhf:8:2}:00:00
+
 cores=${MODEL_ncores}
 CONFIG_CONV_INTERVAL="00:30:00"
 
@@ -240,7 +245,7 @@ for placeholder in \
 
 done
 
-files_needed=("${SCRIPTS}/namelists/stream_list.atmosphere.output${VARTABLE}" "${SCRIPTS}/namelists/stream_list.atmosphere.diagnostics${VARTABLE}" "${SCRIPTS}/namelists/stream_list.atmosphere.surface" "${SCRIPTS}/namelists/GF_ConvPar_nml${VARTABLE}" "${EXECS}/atmosphere_model" "${DATAIN}/fixed/x1.${RES}.static.nc" "${DATAIN}/fixed/x1.${RES}.ugwp_oro_data.nc" "${DATAIN}/fixed/x1.${RES}.graph.info.part.${cores}" "${DATAIN}/fixed/Vtable.${EXP}" "${DATAIN}/fixed/ugwp_limb_tau.nc")
+files_needed=("${SCRIPTS}/namelists/stream_list.atmosphere.output${VARTABLE}" "${SCRIPTS}/namelists/stream_list.atmosphere.diagnostics${VARTABLE}" "${SCRIPTS}/namelists/stream_list.atmosphere.surface" "${SCRIPTS}/namelists/GF_ConvPar_nml${VARTABLE}" "${SCRIPTS}/namelists/meteogram_locations.txt" "${EXECS}/atmosphere_model" "${DATAIN}/fixed/x1.${RES}.static.nc" "${DATAIN}/fixed/x1.${RES}.ugwp_oro_data.nc" "${DATAIN}/fixed/x1.${RES}.graph.info.part.${cores}" "${DATAIN}/fixed/Vtable.${EXP}" "${DATAIN}/fixed/ugwp_limb_tau.nc")
 
 if [[ "${INIT_MODE}" == "COLD" ]]; then
 
@@ -337,6 +342,7 @@ fi
 if [[ ${EXP} == "GFS" || ${EXP} == "ERA" || ${EXP} == "IFS" ]]
 then
    sed -e "s,#LABELI#,${start_date},g;
+   s,#LABELF#,${final_date},g;
    s,#FCSTS#,${DD_HHMMSS_forecast},g;
    s,#RES#,${RES},g;
    s,#CONFIG_DT#,${CONFIG_DT},g;
@@ -364,7 +370,7 @@ cp -f ${SCRIPTS}/namelists/stream_list.atmosphere.diagnostics${VARTABLE} ${DIRRU
 cp -f ${SCRIPTS}/namelists/stream_list.atmosphere.diag_ugwp${VARTABLE} ${DIRRUN}/stream_list.atmosphere.diag_ugwp
 cp -f ${SCRIPTS}/namelists/stream_list.atmosphere.surface ${DIRRUN}
 cp -f ${SCRIPTS}/namelists/GF_ConvPar_nml${VARTABLE} ${DIRRUN}/GF_ConvPar_nml
-
+cp -f ${SCRIPTS}/namelists/meteogram_locations.txt ${DIRRUN}
 
 chmod 755 ${DIRRUN}
 
@@ -425,7 +431,7 @@ echo "MONAN time taken by run in seconds is " \$wallsecs
 #
 # move dataout, clean up and remove files/links
 #
-for file in MONAN_DIAG_* MONAN_HIST_*; do
+for file in MONAN_DIAG_* MONAN_HIST_* meteogram_*.nc; do
     [ -f "\$file" ] || continue
     mv -f "\$file" "${DATAOUT}/${RUN_ID}/Model/" || exit 1
 done
@@ -475,6 +481,8 @@ mv log.atmosphere.* ${LOG_DIR}/
 mv namelist.atmosphere ${LOG_DIR}/
 mv stream* ${LOG_DIR}/
 mv GF_ConvPar_nml ${LOG_DIR}/
+mv meteogram_locations.txt ${LOG_DIR}/
+
 EOF0
 chmod a+x ${DIRRUN}/model.bash
 
