@@ -287,6 +287,96 @@ do
   fi
 done
 
+# Index diagnostic timestamps independently of file grouping.
+for command_name in python3 ncdump ncks; do
+    if ! command -v "${command_name}" >/dev/null 2>&1; then
+        echo "ERROR: Required command unavailable: ${command_name}" >&2
+        exit 1
+    fi
+done
+
+python3 - \
+    "${DATAOUT}/${RUN_ID}/Model" \
+    "MONAN_DIAG_${RORG}_MOD_${EXP}_${YYYYMMDDHHi}_*.x${RES}L${N_MODEL_LEV}.nc" \
+    "${START_EPOCH}" \
+    "${FORECAST_SEC}" \
+    "${FIRST_OFFSET}" \
+    "${DIAG_INTERVAL_SEC}" \
+    "${DIRRUN}/diag_records.tsv" <<'PY'
+import sys
+import re
+import subprocess
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
+
+folder, pattern, epoch, duration, first, interval, destination = sys.argv[1:]
+
+start = datetime.fromtimestamp(
+    int(epoch), timezone.utc
+).replace(tzinfo=None)
+
+expected = [
+    start + timedelta(seconds=s)
+    for s in range(int(first), int(duration) + 1, int(interval))
+]
+wanted = set(expected)
+records = {}
+
+for path in sorted(Path(folder).glob(pattern)):
+    result = subprocess.run(
+        ["ncdump", "-v", "xtime", str(path)],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode:
+        sys.exit(f"ERROR: Cannot read {path}:\n{result.stderr}")
+
+    parts = re.split(r"\bdata\s*:", result.stdout, maxsplit=1)
+    match = (
+        re.search(r"\bxtime\s*=\s*(.*?);", parts[-1], re.S)
+        if len(parts) == 2 else None
+    )
+    if not match:
+        sys.exit(f"ERROR: No xtime records in {path}")
+
+    strings = re.findall(r'"([^"\n]*)"', match.group(1))
+
+    for index, text in enumerate(strings):
+        stamp = datetime.strptime(
+            text.strip(), "%Y-%m-%d_%H:%M:%S"
+        )
+        if stamp not in wanted:
+            continue
+
+        if stamp in records:
+            sys.exit(f"ERROR: Duplicate diagnostic timestamp: {stamp}")
+
+        source = str(path.resolve())
+        if "\t" in source or "\n" in source:
+            sys.exit("ERROR: Tabs/newlines in diagnostic paths are unsupported.")
+
+        # Input filename, zero-based record index, total records in file.
+        records[stamp] = (source, index, len(strings))
+
+missing = [t for t in expected if t not in records]
+if missing:
+    sys.exit(
+        "ERROR: Missing diagnostic timestamps:\n"
+        + "\n".join(str(t) for t in missing[:20])
+    )
+
+rows = [
+    "\t".join(map(str, records[t])) + "\n"
+    for t in expected
+]
+
+out = Path(destination)
+tmp = out.with_suffix(".tmp")
+tmp.write_text("".join(rows))
+tmp.replace(out)
+
+print(f"Indexed {len(rows)} output times for POST.")
+PY
 
 echo "${nfiles} post to submit."
 echo "Max ${maxpostpernode} submits per nodes."
@@ -299,6 +389,8 @@ for ii in $(seq 1 ${nfiles})
 do
    i=$(printf "%04d" ${ii})
    mkdir -p ${DIRRUN}/dir.${i}
+   sed -n "${ii}p" "${DIRRUN}/diag_records.tsv" \
+       > "${DIRRUN}/dir.${i}/input_record.tsv"
    cp -f ${SCRIPTS}/namelists/include_fields.diag${VARTABLE}  ${DIRRUN}/dir.${i}/include_fields.diag${VARTABLE}
    cp -f ${DIRRUN}/dir.${i}/include_fields.diag${VARTABLE} ${DIRRUN}/dir.${i}/include_fields
    sed -e "s,#NISOLEV#,${NLEV},g;s,#NMODELLEV#,${N_MODEL_LEV},g" \
@@ -349,6 +441,11 @@ set +eu
 . ${SCRIPTS}/setenv.bash
 set -Eeuo pipefail
 
+command -v ncks >/dev/null 2>&1 || {
+    echo "ERROR: ncks unavailable in POST job environment." >&2
+    exit 1
+}
+
 if [ ${SCHEDULER_SYSTEM} == "SLURM" ]; then
    echo "-- SLURM_JOB_ID: \$SLURM_JOB_ID"
 elif [ ${SCHEDULER_SYSTEM} == "PBS" ]; then
@@ -372,17 +469,14 @@ wait
 pids=()
 post_indices=()
 
-for ii in \$(seq  ${inicio} ${fim})
+for ii in \$(seq ${inicio} ${fim})
 do
    i=\$(printf "%04d" \${ii})
    echo "Executing post \${i}"
    cd ${DIRRUN}/dir.\${i}
    chmod 755 *
-   hh=${YYYYMMDDHHi:8:2}
-   currentdate=\$(date -u -d "@\$(( ${START_EPOCH} + ${FIRST_OFFSET} + (\${ii}-1)*${DIAG_INTERVAL_SEC} ))" +"%Y%m%d%H.%M.%S")
-   diag_name=MONAN_DIAG_${RORG}_MOD_${EXP}_${YYYYMMDDHHi}_\${currentdate}.x${RES}L${N_MODEL_LEV}.nc
 
-   model_file=${DATAOUT}/${RUN_ID}/Model/\${diag_name}
+   IFS=\$'\t' read -r model_file record_index record_count < input_record.tsv
 
    if [[ ! -s "\${model_file}" ]]; then
       echo "ERROR: Missing or empty input: \${model_file}" >&2
@@ -391,10 +485,21 @@ do
 
    rm -f latlon.nc convert_mpas.output
 
-   echo ""
-   echo "Executing convert_mpas for \${diag_name}"
-   chmod 755 ${DATAOUT}/${RUN_ID}/Model/*
-   ./convert_mpas x1.${RES}.init.nc "\${model_file}"  > convert_mpas.output 2>&1 &
+   (
+      set -e
+      rm -f diag_input.nc
+
+      if (( record_count == 1 )); then
+         ln -s "\${model_file}" diag_input.nc
+      else
+         ncks -O -d Time,\${record_index},\${record_index} \
+             "\${model_file}" diag_input.nc
+      fi
+
+      ./convert_mpas x1.${RES}.init.nc diag_input.nc
+
+      rm -f diag_input.nc
+   ) > convert_mpas.output 2>&1 &
 
    pids[\${ii}]=\$!
    post_indices+=("\${ii}")

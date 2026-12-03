@@ -527,34 +527,120 @@ fi
 chmod a+r ${LOG_DIR}/model.bash.o.*
 chmod a+r ${LOG_DIR}/model.bash.e.*
 
-# Verify DIAG outputs for this segment
-start_epoch=$(
-    date -u -d "${start_date:0:10} ${start_date:11:8}" +%s
-) || exit 1
-
-forecast_sec=$((FCST * 3600))
-
-if [[ "${INIT_MODE}" == "RESTART" ]]; then
-    first_offset=${DIAG_INTERVAL_SEC}
-else
-    first_offset=0
-fi
-
-for (( offset=first_offset; offset<=forecast_sec; offset+=DIAG_INTERVAL_SEC )); do
-
-    currentdate=$(
-        date -u -d "@$((start_epoch + offset))" +"%Y%m%d%H.%M.%S"
-    )
-
-    file="MONAN_DIAG_${RORG}_MOD_${EXP}_${YYYYMMDDHHi}_${currentdate}.x${RES}L${N_MODEL_LEV}.nc"
-
-    if [[ ! -s "${DATAOUT}/${RUN_ID}/Model/${file}" ]]; then
-        echo "ERROR: Missing diagnostic output: ${file}" >&2
+# Verify diagnostic records, independently of filename_interval.
+# Requires python3 and ncdump in the environment running this script.
+for command_name in python3 ncdump; do
+    if ! command -v "${command_name}" >/dev/null 2>&1; then
+        echo "ERROR: Required command unavailable: ${command_name}" >&2
         echo "Preserving ${DIRRUN}" >&2
         exit 1
     fi
-
 done
+
+if ! python3 - \
+    "${DATAOUT}/${RUN_ID}/Model" \
+    "MONAN_DIAG_${RORG}_MOD_${EXP}_${YYYYMMDDHHi}_*.x${RES}L${N_MODEL_LEV}.nc" \
+    "${start_date}" \
+    "${FCST}" \
+    "${DIAG_INTERVAL_SEC}" \
+    "${INIT_MODE}" <<'PY'
+import sys
+import re
+import subprocess
+from pathlib import Path
+from datetime import datetime, timedelta
+
+folder, pattern, start_text, hours, interval, mode = sys.argv[1:]
+
+start = datetime.strptime(start_text, "%Y-%m-%d_%H:%M:%S")
+step = int(interval)
+duration = int(hours) * 3600
+first = step if mode == "RESTART" else 0
+
+expected = {
+    start + timedelta(seconds=s)
+    for s in range(first, duration + 1, step)
+}
+
+files = sorted(Path(folder).glob(pattern))
+if not files:
+    sys.exit(
+        f"ERROR: No diagnostic files matching {pattern} in {folder}"
+    )
+
+found = {}
+
+for path in files:
+    result = subprocess.run(
+        ["ncdump", "-v", "xtime", str(path)],
+        capture_output=True,
+        text=True,
+    )
+
+    if result.returncode:
+        sys.exit(
+            f"ERROR: Cannot read xtime from {path}:\n{result.stderr}"
+        )
+
+    # Parse only the data section, not the header or attributes.
+    parts = re.split(r"\bdata\s*:", result.stdout, maxsplit=1)
+    match = (
+        re.search(r"\bxtime\s*=\s*(.*?);", parts[-1], re.S)
+        if len(parts) == 2 else None
+    )
+
+    if not match:
+        sys.exit(f"ERROR: No xtime records in {path}")
+
+    for text in re.findall(r'"([^"\n]*)"', match.group(1)):
+        try:
+            stamp = datetime.strptime(
+                text.strip(), "%Y-%m-%d_%H:%M:%S"
+            )
+        except ValueError:
+            sys.exit(f"ERROR: Invalid xtime {text!r} in {path}")
+
+        if stamp in expected:
+            found.setdefault(stamp, []).append(path.name)
+
+missing = sorted(expected - found.keys())
+duplicates = {
+    t: names for t, names in found.items()
+    if len(names) > 1
+}
+
+if missing:
+    print("ERROR: Missing diagnostic time records:", file=sys.stderr)
+    for t in missing[:20]:
+        print(" ", t, file=sys.stderr)
+    if len(missing) > 20:
+        print(
+            f"  ... {len(missing)} missing in total",
+            file=sys.stderr,
+        )
+
+if duplicates:
+    print(
+        "ERROR: Duplicate diagnostic timestamps; "
+        "check overlapping files:",
+        file=sys.stderr,
+    )
+    for t, names in list(sorted(duplicates.items()))[:20]:
+        print(" ", t, names, file=sys.stderr)
+
+if missing or duplicates:
+    sys.exit(1)
+
+print(
+    f"Validated {len(expected)} diagnostic timestamps "
+    f"across {len(files)} files."
+)
+PY
+then
+    echo "ERROR: Diagnostic output validation failed." >&2
+    echo "Preserving ${DIRRUN}" >&2
+    exit 1
+fi
 
 # Remove only the staged input checkpoint, after confirming
 # the original still exists.
@@ -573,7 +659,8 @@ fi
 for file in \
     "${DIRRUN}"/restart.*.nc \
     "${DIRRUN}"/MONAN_DIAG_* \
-    "${DIRRUN}"/MONAN_HIST_*; do
+    "${DIRRUN}"/MONAN_HIST_* \
+    "${DIRRUN}"/meteogram_*.nc; do
 
     if [[ -f "${file}" ]]; then
         echo "ERROR: Untransferred file: ${file}" >&2
