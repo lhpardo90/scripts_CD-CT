@@ -339,6 +339,9 @@ if [[ "${MODERUN}" == "R" ]]; then
 
 fi
 
+# Anchor LBC filenames to the original initialization, including on restart.
+LBC_REFERENCE_TIME="${YYYYMMDDHHi:0:4}-${YYYYMMDDHHi:4:2}-${YYYYMMDDHHi:6:2}_${YYYYMMDDHHi:8:2}:00:00"
+
 if [[ ${EXP} == "GFS" || ${EXP} == "ERA" || ${EXP} == "IFS" ]]
 then
    sed -e "s,#LABELI#,${start_date},g;
@@ -356,6 +359,7 @@ then
    sed -e "s,#RES#,${RES},g;
    s,#RORG#,${RORG},g;
    s,#LBCINT#,${LBCINT},g;
+   s,#LBC_REFERENCE_TIME#,${LBC_REFERENCE_TIME},g;
    s,#CIORIG#,${EXP},g;
    s,#LABELI#,${YYYYMMDDHHi},g;
    s,#N_MODEL_LEV#,${N_MODEL_LEV},g;

@@ -50,6 +50,7 @@
                   type="input"
                   filename_template="lbc.$Y-$M-$D_$h.$m.$s.nc"
                   filename_interval="input_interval"
+                  reference_time="#LBC_REFERENCE_TIME#"
                   packages="limited_area"
                   input_interval="#LBCINT#" />
 
